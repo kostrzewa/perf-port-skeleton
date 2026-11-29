@@ -11,8 +11,8 @@ print_help()
 {
   fmt::print(
     "Usage: five_point_stencil [options]\n"
-    "  -x, --nx <N>      global x extent (default: 1024)\n"
-    "  -y, --ny <N>      global y extent (default: 1024)\n"
+    "  -x, --nx <N>      global x lattice size (default: 1024)\n"
+    "  -y, --ny <N>      global y lattice size (default: 1024)\n"
     "  -i, --iters <N>   timed iterations (default: 100)\n"
     "  -w, --warmup <N>  warmup iterations (default: 10)\n"
     "  -h, --help        print this message\n"

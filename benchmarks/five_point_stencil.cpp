@@ -13,13 +13,13 @@
 
 namespace
 {
-  // Distribute a global extent over a Cartesian direction, giving the first
-  // `remainder` blocks one extra cell.
+  // Distribute a global lattice size over a Cartesian direction, giving the
+  // first `remainder` blocks one extra cell.
   int
-  block_size(int global_size, int nblocks, int block)
+  block_size(int global_lattice_size, int nblocks, int block)
   {
-    const int base = global_size / nblocks;
-    const int remainder = global_size % nblocks;
+    const int base = global_lattice_size / nblocks;
+    const int remainder = global_lattice_size % nblocks;
     return base + (block < remainder ? 1 : 0);
   }
 } // namespace
@@ -61,7 +61,7 @@ run_benchmark(int argc, char **argv)
     {
       fmt::print(
         stderr,
-        "Grid {} x {} is too small for a {} x {} rank decomposition.\n",
+        "Lattice {} x {} is too small for a {} x {} rank grid.\n",
         options.m_nx,
         options.m_ny,
         dims[0],
@@ -141,7 +141,9 @@ run_benchmark(int argc, char **argv)
     const double gflops = global_points * options.m_iters * FLOPS_PER_POINT / (max_time * 1.0e9);
 
     fmt::print("Five-point stencil benchmark\n");
-    fmt::print("  grid: {} x {}\n", options.m_nx, options.m_ny);
+    fmt::print("  lattice: {} x {}\n", options.m_nx, options.m_ny);
+    fmt::print("  grid: {} x {}\n", dims[0], dims[1]);
+    fmt::print("  local lattice (rank 0): {} x {}\n", local_nx, local_ny);
     fmt::print("  MPI ranks: {}\n", nranks);
     fmt::print("  execution space: {}\n", Kokkos::DefaultExecutionSpace::name());
     fmt::print("  iterations: {} (warmup: {})\n", options.m_iters, options.m_warmup);
