@@ -1,0 +1,4 @@
+#pragma once
+    
+#cmakedefine CMAKE_PROJECT_VERSION "@CMAKE_PROJECT_VERSION@"    
+#cmakedefine GIT_COMMIT_HASH "@GIT_COMMIT_HASH@"    
