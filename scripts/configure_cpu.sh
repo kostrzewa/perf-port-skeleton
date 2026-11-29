@@ -1,0 +1,6 @@
+cmake \
+  -DCMAKE_BUILD_TYPE=RELEASE \
+  -DKokkos_ARCH_NATIVE=ON \
+  -DKokkos_ENABLE_OPENMP=ON \
+  ..
+

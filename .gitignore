@@ -1,2 +1,4 @@
 tags*
 build*
+ktune_cache.dat
+.cpp-maintainability

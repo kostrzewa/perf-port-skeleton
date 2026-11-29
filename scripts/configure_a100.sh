@@ -1,0 +1,9 @@
+cmake \
+  -DCMAKE_BUILD_TYPE=RELEASE \
+  -DKokkos_ARCH_NATIVE=ON \
+  -DKokkos_ENABLE_OPENMP=ON \
+  -DKokkos_ENABLE_CUDA=ON \
+  -DKokkos_ENABLE_CUDA_CONSTEXPR=ON \
+  -DKokkos_ARCH_AMPERE80=ON \
+  ..
+

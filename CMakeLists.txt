@@ -79,3 +79,4 @@ set(DEPENDENCIES_LIBS
 
 enable_testing()
 add_subdirectory(tests)
+add_subdirectory(benchmarks)
