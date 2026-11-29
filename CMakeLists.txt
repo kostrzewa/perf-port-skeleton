@@ -14,12 +14,16 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-unknown-pragmas")
 #
 # Local CMake files
 #
-include(cmake/kronos_helpers.cmake)
+include(cmake/helpers.cmake)
 include(cmake/git_hash.cmake)
 
 set(USE_KOKKOS_VERSION "5.1.1" CACHE STRING "Kokkos version tag or commit hash")
 
 include(FetchContent)
+
+#
+# Kokkos
+#
 FetchContent_Declare(
   Kokkos
   GIT_REPOSITORY https://github.com/kokkos/kokkos.git
@@ -31,7 +35,6 @@ FetchContent_MakeAvailable(Kokkos)
 #    
 # fmt    
 #    
-# external to keep spdlog working with libenvpp                                                                                           
 FetchContent_Declare(fmt    
     GIT_REPOSITORY https://github.com/fmtlib/fmt    
     GIT_TAG 11.2.0    
@@ -56,3 +59,23 @@ FetchContent_Declare(KTune
 )
 FetchContent_MakeAvailable(KTune)
 
+# 
+# Catch2
+#
+FetchContent_Declare(
+  Catch2
+  GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+  GIT_TAG        v3.8.1
+)
+FetchContent_MakeAvailable(Catch2)
+
+configure_file(include/CMake_defs.hpp.in include/CMake_defs.hpp)
+set(DEPENDENCIES_LIBS
+  Kokkos::kokkos
+  MPI::MPI_CXX
+  NuMeriQS::KTune
+  fmt::fmt
+)
+
+enable_testing()
+add_subdirectory(tests)

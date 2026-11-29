@@ -1,7 +1,7 @@
 #pragma once
 
 #include "catch2/catch_session.hpp"
-#include <spdlog/fmt/fmt.h>
+#include <fmt/fmt.h>
 #include <vector>
 
 extern "C"

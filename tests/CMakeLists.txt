@@ -1,1 +1,1 @@
-add_parallel_test(init.cpp 4)
+add_multi_rank_test(init.cpp 4)

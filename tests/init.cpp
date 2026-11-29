@@ -21,5 +21,8 @@ TEST_CASE("ensure that Kokkos is initialized", "[init]") { CHECK(Kokkos::is_init
 int main(int argc, char **argv){
   MPI_CHECK(MPI_Init(&argc, &argv));
   Kokkos::initialize(argc,argv);
-  return Catch::Session().run(argc, argv);
+  int rval = Catch::Session().run(argc, argv);
+  Kokkos::finalize();
+  MPI_CHECK(MPI_Finalize());
+  return rval;
 }
