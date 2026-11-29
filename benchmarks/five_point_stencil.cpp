@@ -1,97 +1,31 @@
+#include "five_point_stencil/halo_exchange.hpp"
+#include "five_point_stencil/ktune.hpp"
+#include "five_point_stencil/options.hpp"
+#include "five_point_stencil/stencil.hpp"
 #include "mpi_utils.hpp"
 
 #include <Kokkos_Core.hpp>
-#include <numeric>
-#include <KTune/KTune.hpp>
 #include <fmt/format.h>
 
 #include <cstdio>
-#include <cstdlib>
-#include <getopt.h>
 #include <stdexcept>
 #include <utility>
 
-using view_type = Kokkos::View<double **>;
-
-constexpr double FLOPS_PER_POINT = 8.0;
-
-struct Options
+namespace
 {
-  int m_nx = 1024;
-  int m_ny = 1024;
-  int m_iters = 100;
-  int m_warmup = 10;
-};
-
-struct FivePointStencil
-{
-  view_type m_u;
-  view_type m_v;
-
-  FivePointStencil(view_type u, view_type v) : m_u(u), m_v(v) { }
-
-  KOKKOS_INLINE_FUNCTION void
-  operator()(int r, int c) const
+  // Distribute a global extent over a Cartesian direction, giving the first
+  // `remainder` blocks one extra cell.
+  int
+  block_size(int global_size, int nblocks, int block)
   {
-    const double center = m_u(r, c);
-    m_v(r, c) = center
-      + 0.1 * (m_u(r, c - 1) + m_u(r, c + 1) + m_u(r - 1, c) + m_u(r + 1, c) - 4.0 * center);
+    const int base = global_size / nblocks;
+    const int remainder = global_size % nblocks;
+    return base + (block < remainder ? 1 : 0);
   }
-};
+} // namespace
 
 int
-block_size(int global_size, int nblocks, int block)
-{
-  const int base = global_size / nblocks;
-  const int remainder = global_size % nblocks;
-  return base + (block < remainder ? 1 : 0);
-}
-
-void
-print_help()
-{
-  fmt::print(
-    "Usage: five_point_stencil [options]\n"
-    "  -x, --nx <N>      global x extent (default: 1024)\n"
-    "  -y, --ny <N>      global y extent (default: 1024)\n"
-    "  -i, --iters <N>   timed iterations (default: 100)\n"
-    "  -w, --warmup <N>  warmup iterations (default: 10)\n"
-    "  -h, --help        print this message\n"
-    "Hint: use --kokkos-help to see Kokkos command line options.\n"
-  );
-}
-
-int
-parse_args(int argc, char **argv, Options &options)
-{
-  static struct option long_options[] = {
-    {"nx", required_argument, nullptr, 'x'},
-    {"ny", required_argument, nullptr, 'y'},
-    {"iters", required_argument, nullptr, 'i'},
-    {"warmup", required_argument, nullptr, 'w'},
-    {"help", no_argument, nullptr, 'h'},
-    {nullptr, 0, nullptr, 0}
-  };
-
-  int c;
-  int option_index = 0;
-  while ((c = getopt_long(argc, argv, "x:y:i:w:h", long_options, &option_index)) != -1)
-  {
-    switch (c)
-    {
-    case 'x': options.m_nx = std::atoi(optarg); break;
-    case 'y': options.m_ny = std::atoi(optarg); break;
-    case 'i': options.m_iters = std::atoi(optarg); break;
-    case 'w': options.m_warmup = std::atoi(optarg); break;
-    case 'h': print_help(); return -2;
-    default: print_help(); return -1;
-    }
-  }
-  return 0;
-}
-
-int
-run(int argc, char **argv)
+run_benchmark(int argc, char **argv)
 {
   Options options;
   const int parse_result = parse_args(argc, argv, options);
@@ -116,6 +50,9 @@ run(int argc, char **argv)
     MPI_Abort(MPI_COMM_WORLD, 1);
   }
 
+  // Choose a balanced 2D rank grid and make both directions periodic. The
+  // Cartesian communicator then supplies wrapped neighbors, including
+  // self-neighbors when a direction has a single rank.
   int dims[2] = {0, 0};
   MPI_CHECK(MPI_Dims_create(nranks, 2, dims));
   if (options.m_nx < dims[0] || options.m_ny < dims[1])
@@ -153,110 +90,35 @@ run(int argc, char **argv)
   const int local_nx = block_size(options.m_nx, dims[0], coords[0]);
   const int local_ny = block_size(options.m_ny, dims[1], coords[1]);
 
+  const Geometry geometry {local_nx, local_ny, left, right, up, down, cart_comm};
+  HaloBuffers buffers(geometry);
+
+  // One ghost layer on each side; the interior is [1, local_nx] x [1, local_ny].
   view_type u("u", local_ny + 2, local_nx + 2);
   view_type v("v", local_ny + 2, local_nx + 2);
+  // A constant field is sufficient for timing and keeps the damped iteration
+  // bounded.
   Kokkos::deep_copy(u, 1.0);
   Kokkos::deep_copy(v, 1.0);
-
-  using buffer_type = Kokkos::View<double *, Kokkos::DefaultExecutionSpace::memory_space>;
-  buffer_type send_left("send_left", local_ny);
-  buffer_type recv_left("recv_left", local_ny);
-  buffer_type send_right("send_right", local_ny);
-  buffer_type recv_right("recv_right", local_ny);
-  buffer_type send_up("send_up", local_nx);
-  buffer_type recv_up("recv_up", local_nx);
-  buffer_type send_down("send_down", local_nx);
-  buffer_type recv_down("recv_down", local_nx);
-
-  auto exchange_halos = [&]()
-  {
-    Kokkos::deep_copy(send_left, Kokkos::subview(u, Kokkos::make_pair(1, local_ny + 1), 1));
-    Kokkos::deep_copy(send_right, Kokkos::subview(u, Kokkos::make_pair(1, local_ny + 1), local_nx));
-    Kokkos::deep_copy(send_up, Kokkos::subview(u, 1, Kokkos::make_pair(1, local_nx + 1)));
-    Kokkos::deep_copy(send_down, Kokkos::subview(u, local_ny, Kokkos::make_pair(1, local_nx + 1)));
-
-    MPI_CHECK(MPI_Sendrecv(
-      send_left.data(),
-      local_ny,
-      MPI_DOUBLE,
-      left,
-      0,
-      recv_right.data(),
-      local_ny,
-      MPI_DOUBLE,
-      right,
-      0,
-      cart_comm,
-      MPI_STATUS_IGNORE
-    ));
-    MPI_CHECK(MPI_Sendrecv(
-      send_right.data(),
-      local_ny,
-      MPI_DOUBLE,
-      right,
-      1,
-      recv_left.data(),
-      local_ny,
-      MPI_DOUBLE,
-      left,
-      1,
-      cart_comm,
-      MPI_STATUS_IGNORE
-    ));
-    MPI_CHECK(MPI_Sendrecv(
-      send_up.data(),
-      local_nx,
-      MPI_DOUBLE,
-      up,
-      2,
-      recv_down.data(),
-      local_nx,
-      MPI_DOUBLE,
-      down,
-      2,
-      cart_comm,
-      MPI_STATUS_IGNORE
-    ));
-    MPI_CHECK(MPI_Sendrecv(
-      send_down.data(),
-      local_nx,
-      MPI_DOUBLE,
-      down,
-      3,
-      recv_up.data(),
-      local_nx,
-      MPI_DOUBLE,
-      up,
-      3,
-      cart_comm,
-      MPI_STATUS_IGNORE
-    ));
-
-    Kokkos::deep_copy(Kokkos::subview(u, Kokkos::make_pair(1, local_ny + 1), 0), recv_left);
-    Kokkos::deep_copy(
-      Kokkos::subview(u, Kokkos::make_pair(1, local_ny + 1), local_nx + 1), recv_right
-    );
-    Kokkos::deep_copy(Kokkos::subview(u, 0, Kokkos::make_pair(1, local_nx + 1)), recv_up);
-    Kokkos::deep_copy(
-      Kokkos::subview(u, local_ny + 1, Kokkos::make_pair(1, local_nx + 1)), recv_down
-    );
-  };
 
   const Kokkos::MDRangePolicy<Kokkos::Rank<2>> policy({1, 1}, {local_ny + 1, local_nx + 1});
 
   auto apply_stencil = [&]()
   {
-    exchange_halos();
+    exchange_halos(u, geometry, buffers);
     KTune::parallel_for("five_point_stencil", policy, FivePointStencil(u, v));
     Kokkos::fence();
     std::swap(u, v);
   };
 
+  // Warm up to trigger KTune's one-time tuning and to stabilize caches.
   for (int i = 0; i < options.m_warmup; ++i)
   {
     apply_stencil();
   }
 
+  // The timed region includes the halo exchange, so the reported GFlop/s
+  // reflects the full stencil application rather than the kernel alone.
   MPI_CHECK(MPI_Barrier(MPI_COMM_WORLD));
   Kokkos::Timer timer;
   for (int i = 0; i < options.m_iters; ++i)
@@ -266,6 +128,8 @@ run(int argc, char **argv)
   Kokkos::fence();
   const double local_time = timer.seconds();
 
+  // Use the slowest rank so the reported time is the wall-clock cost of one
+  // application across the whole job.
   double max_time = 0.0;
   MPI_CHECK(MPI_Reduce(&local_time, &max_time, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD));
 
@@ -293,14 +157,17 @@ run(int argc, char **argv)
 int
 main(int argc, char **argv)
 {
+  // MPI must be initialized before KTune so it can detect the rank count for
+  // distributed tuning.
   MPI_CHECK(MPI_Init(&argc, &argv));
   Kokkos::initialize(argc, argv);
 
   int rval = 0;
   try
   {
+    // KTune requires Kokkos to be initialized first.
     KTune::initialize();
-    rval = run(argc, argv);
+    rval = run_benchmark(argc, argv);
   }
   catch (const std::exception &e)
   {
