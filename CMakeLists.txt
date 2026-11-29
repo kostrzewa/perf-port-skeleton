@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21.0)
-project(ProjectName VERSION 0.0.1 LANGUAGES CXX C)
+project(PerfPortSkeleton VERSION 0.0.1 LANGUAGES CXX C)
 
 # Honor already set CMAKE_CXX_STANDARD.
 # Otherwise default to C++20
