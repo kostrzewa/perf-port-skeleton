@@ -4,7 +4,7 @@
 
 // Damped Jacobi update of the five-point Laplacian: four neighbor loads, four
 // additions, two multiplications and one subtraction/add.
-constexpr double FLOPS_PER_POINT = 8.0;
+constexpr double FLOPS_PER_POINT = 7.0;
 
 // Damped Jacobi update for the five-point Laplacian. The damping factor keeps
 // repeated applications stable, and the one-cell ghost layer is sufficient
